@@ -17,8 +17,20 @@ st.set_page_config(
 )
 
 # --- Title ------------------------------------------------------------------------------------------------------------
-st.title("🏛️ AXL Market Structure (CEX & DEX)")
-st.info("⏳ Market data is fetched from the DefiLlama Markets API and may take a few moments to load.")
+st.markdown(
+    """
+<div style="display:flex; align-items:center; gap:15px; margin-bottom:6px;">
+<img src="https://images.cryptorank.io/coins/150x150.axelar1663924228506.png" alt="Axelar" style="width:56px; height:56px; border-radius:50%;">
+<h1 style="margin:0;">AXL Market Structure (CEX & DEX)</h1>
+</div>
+""",
+    unsafe_allow_html=True
+)
+st.info("This tab shows how AXL trades across centralised and decentralised exchanges, based on the DefiLlama "
+        "Markets API. It covers trading volume and open interest by segment (perp vs spot), venue (CEX vs DEX), "
+        "exchange and quote asset; cross-market prices, spreads and mark/index premium; perpetual funding rates "
+        "and leverage; order-book depth and liquidity; trading fees and data quality; and a raw market explorer. "
+        "Each section also shows how these indicators have evolved over time, using one snapshot recorded per day.")
 
 # ==================================================
 # Configuration
@@ -26,7 +38,14 @@ st.info("⏳ Market data is fetched from the DefiLlama Markets API and may take 
 API_URL = "https://defillama.com/api/public/markets/axelar"
 STABLE_QUOTES = {"usdt", "usdc", "usd", "usdh"}      # quotes that are ~USD (used for price comparison)
 SEG_LABELS = {"linear_perp": "Perp", "inverse_perp": "Perp (inverse)", "spot": "Spot"}
-SEG_COLORS = {"Perp": "#00B8F4", "Perp (inverse)": "#7B61FF", "Spot": "#FF8A00"}
+SEG_COLORS = {"Perp": "#2563EB", "Perp (inverse)": "#7B61FF", "Spot": "#14B8A6"}
+PERP_COLOR = SEG_COLORS["Perp"]
+# venue x segment series: CEX = the segment colour, DEX = a lighter tint of it
+VS_COLORS = {
+    "CEX Perp": "#2563EB", "DEX Perp": "#93B4F5",
+    "CEX Spot": "#14B8A6", "DEX Spot": "#8AE0D6",
+    "CEX Perp (inverse)": "#7B61FF", "DEX Perp (inverse)": "#BDB0FF",
+}
 VENUE_COLORS = {"CEX": "#00B8F4", "DEX": "#FF8A00"}
 
 st.markdown(
@@ -45,6 +64,67 @@ st.markdown(
     """,
     unsafe_allow_html=True
 )
+
+
+# ==================================================
+# Presentation helpers
+# ==================================================
+KPI_COLOR = "#ff7f27"      # theme colour of the KPI cards
+KPI_DARK = "#9a4a0c"
+POS_COLOR, NEG_COLOR = "#16a34a", "#dc2626"
+CHART_TITLE_SIZE = 20
+
+
+def plot(fig, key=None):
+    """Show a Plotly figure with a larger title font."""
+    fig.update_layout(title_font_size=CHART_TITLE_SIZE)
+    if key is None:
+        st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.plotly_chart(fig, use_container_width=True, key=key)
+
+
+def kpi_card(col, label, value, sub=None, sub_color=KPI_DARK):
+    """KPI card (same design as the TVL page) in the #ff7f27 theme; `sub` is the footnote under the value."""
+    sub_html = (f'<div style="font-size:14px; font-weight:700; color:{sub_color}; margin-top:2px;">{sub}</div>'
+                if sub else '<div style="font-size:14px; margin-top:2px;">&nbsp;</div>')
+    col.markdown(
+        f"""
+<div style="background:linear-gradient(180deg,#fff6ef 0%,#ffe6d3 100%); border:1.5px solid {KPI_COLOR};
+            border-left:6px solid {KPI_COLOR}; border-radius:14px; padding:14px 16px; margin-bottom:14px;
+            box-shadow:0 2px 8px rgba(255,127,39,0.20); min-height:118px;">
+  <div style="font-size:14px; font-weight:700; color:{KPI_DARK};">{label}</div>
+  <div style="font-size:28px; font-weight:800; color:#1a1a1a; line-height:1.25; word-break:break-word;">{value}</div>
+  {sub_html}
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+
+
+def change_sub(chg, label="previous 24h"):
+    """Footnote text + colour for a % change (green if positive, red if negative)."""
+    if chg is None or pd.isna(chg):
+        return None, KPI_DARK
+    arrow = "▲" if chg > 0 else "▼" if chg < 0 else "●"
+    color = POS_COLOR if chg > 0 else NEG_COLOR if chg < 0 else "#6b7280"
+    return f"{arrow} {chg:+.1f}% vs {label}", color
+
+
+def section_box(title, small=None):
+    """Full-width box in the KPI-card style used as a section title."""
+    small_html = (f'<span style="font-size:14px; font-weight:600; color:{KPI_DARK}; margin-left:10px;">{small}</span>'
+                  if small else "")
+    st.markdown(
+        f"""
+<div style="background:linear-gradient(180deg,#fff6ef 0%,#ffe6d3 100%); border:1.5px solid {KPI_COLOR};
+            border-left:6px solid {KPI_COLOR}; border-radius:14px; padding:14px 18px; margin:18px 0 14px 0;
+            box-shadow:0 2px 8px rgba(255,127,39,0.20); font-size:26px; font-weight:800; color:#1a1a1a;">
+{title}{small_html}
+</div>
+""",
+        unsafe_allow_html=True,
+    )
 
 
 # ==================================================
@@ -209,25 +289,21 @@ prev_total_vol = sum((s.get("volume_prev_24h") or 0) for s in seg.values())
 total_oi = raw.get("total_oi_usd")
 prev_total_oi = sum((s.get("oi_prev_usd") or 0) for s in seg.values())
 
-st.markdown(f"### 💎 {raw.get('name', 'Axelar')} ({str(raw.get('symbol', 'axl')).upper()}) — Market KPIs")
-st.caption(f"Tags: {tags}  |  Dataset last updated: {last_updated}")
+st.caption(f"Last updated: {str(last_updated)[:10]}")
 
 c1, c2, c3, c4 = st.columns(4)
-c1.metric("📊 Total Volume (24h)", fmt_usd(total_vol), None if pct_delta(total_vol, prev_total_vol) is None
-          else f"{pct_delta(total_vol, prev_total_vol):.1f}%")
-c2.metric("🧾 Total Open Interest", fmt_usd(total_oi), None if pct_delta(total_oi, prev_total_oi) is None
-          else f"{pct_delta(total_oi, prev_total_oi):.1f}%")
-c3.metric("🏦 Exchanges", f"{raw.get('exchange_count', 0)}")
-c4.metric("🔗 Markets", f"{raw.get('market_count', 0)}")
+kpi_card(c1, "Total Volume (24h)", fmt_usd(total_vol), *change_sub(pct_delta(total_vol, prev_total_vol)))
+kpi_card(c2, "Total Open Interest", fmt_usd(total_oi), *change_sub(pct_delta(total_oi, prev_total_oi)))
+kpi_card(c3, "Exchanges", f"{raw.get('exchange_count', 0)}")
+kpi_card(c4, "Markets", f"{raw.get('market_count', 0)}")
 
-st.write(" ")
 c5, c6, c7, c8 = st.columns(4)
-c5.metric("⚡ Perp Volume (24h)", fmt_usd(perp_seg.get("volume_24h")))
-c6.metric("💱 Spot Volume (24h)", fmt_usd(spot_seg.get("volume_24h")))
+kpi_card(c5, "Perp Volume (24h)", fmt_usd(perp_seg.get("volume_24h")))
+kpi_card(c6, "Spot Volume (24h)", fmt_usd(spot_seg.get("volume_24h")))
 perp_fund = perp_seg.get("funding_rate_8h")
-c7.metric("💸 Avg Funding (8h)", "-" if perp_fund is None else f"{perp_fund * 100:.4f}%")
-c8.metric("📉 Perp Price Change 24h", "-" if perp_seg.get("price_change_24h") is None
-          else f"{perp_seg['price_change_24h'] * 100:.2f}%")
+kpi_card(c7, "Avg Funding (8h)", "-" if perp_fund is None else f"{perp_fund * 100:.4f}%")
+kpi_card(c8, "Perp Price Change 24h", "-" if perp_seg.get("price_change_24h") is None
+         else f"{perp_seg['price_change_24h'] * 100:.2f}%")
 
 st.write(" ")
 
@@ -312,9 +388,15 @@ def names_for(cat, metric):
     return [c[1] for c in HP.columns if c[0] == cat and c[2] == metric] if len(HP.columns) else []
 
 
-def _show(fig, unit, height, zero_line=False):
-    fig.update_layout(template="plotly_white", height=height, hovermode="x unified", xaxis_title="",
-                      legend=dict(orientation="h", y=-0.2), margin=dict(t=60))
+def _show(fig, unit, height, zero_line=False, legend_top=False):
+    if legend_top:      # legend centred above the plot instead of the bottom-left corner
+        fig.update_layout(template="plotly_white", height=height, hovermode="x unified", xaxis_title="",
+                          legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5,
+                                      title_text=""),
+                          title=dict(x=0, y=0.97, yanchor="top"), margin=dict(t=110))
+    else:
+        fig.update_layout(template="plotly_white", height=height, hovermode="x unified", xaxis_title="",
+                          legend=dict(orientation="h", y=-0.2), margin=dict(t=60))
     if unit == "usd":
         fig.update_yaxes(tickprefix="$", tickformat=".3~s", hoverformat=",.0f")
     elif unit == "pct":
@@ -324,7 +406,7 @@ def _show(fig, unit, height, zero_line=False):
     if zero_line:
         fig.add_hline(y=0, line_dash="dash", line_color="black", line_width=1)
     _chart_no[0] += 1
-    st.plotly_chart(fig, use_container_width=True, key=f"ot_{_chart_no[0]}")
+    plot(fig, key=f"ot_{_chart_no[0]}")
 
 
 def ot_header(text):
@@ -339,8 +421,11 @@ def _waiting(title):
         st.caption(f"📅 {title}: no recorded values in the selected range.")
 
 
-def ts_chart(title, specs, kind="line", unit="usd", height=400, zero_line=False, stack=False):
-    """specs = [(label, category, name, metric, color or None), ...]; kind = line | area | bar | signed_bar."""
+def ts_chart(title, specs, kind="line", unit="usd", height=400, zero_line=False, stack=False,
+             overlay=None, legend_top=False):
+    """specs = [(label, category, name, metric, color or None), ...]; kind = line | area | bar | signed_bar.
+
+    overlay = same tuples, drawn as a plain line on top of the chart (e.g. the total above stacked bars)."""
     if n_hist_days < 2:
         _waiting(title)
         return
@@ -366,12 +451,20 @@ def ts_chart(title, specs, kind="line", unit="usd", height=400, zero_line=False,
     if n == 0:
         _waiting(title)
         return
+    for label, cat, name, metric, color in (overlay or []):
+        s_ = ser(cat, name, metric)
+        if s_.empty:
+            continue
+        n += 1
+        fig.add_trace(go.Scatter(x=s_.index, y=s_.values, name=label, mode="lines",
+                                 line=dict(color=color, width=2.5)))
     fig.update_layout(title=title, barmode="stack" if (kind == "bar" and stack) else "group",
                       showlegend=n > 1)
-    _show(fig, unit, height, zero_line)
+    _show(fig, unit, height, zero_line, legend_top)
 
 
-def group_chart(title, cat, metric, kind="area", unit="usd", top_n=8, height=420, color_map=None, zero_line=False):
+def group_chart(title, cat, metric, kind="area", unit="usd", top_n=8, height=420, color_map=None, zero_line=False,
+                legend_top=False):
     """One series per name of a category. kind = area (stacked) | share (100 % stacked) | line | bar (stacked).
 
     Only the top_n names (by latest value) are drawn; for area / share / bar the rest is grouped as 'Others'."""
@@ -392,7 +485,7 @@ def group_chart(title, cat, metric, kind="area", unit="usd", top_n=8, height=420
                                      line=dict(width=2, color=(color_map or {}).get(n)), marker=dict(size=4),
                                      connectgaps=False))
         fig.update_layout(title=title)
-        _show(fig, unit, height, zero_line)
+        _show(fig, unit, height, zero_line, legend_top)
         return
     data = wide[keep].fillna(0.0)
     if len(names) > top_n:
@@ -407,7 +500,24 @@ def group_chart(title, cat, metric, kind="area", unit="usd", top_n=8, height=420
         fig = px.area(long_df, x="date", y="value", color="name", category_orders={"name": order},
                       color_discrete_map=color_map, title=title, **({"groupnorm": "percent"} if kind == "share" else {}))
     fig.update_layout(legend_title_text="")
-    _show(fig, "pct" if kind == "share" else unit, height)
+    _show(fig, "pct" if kind == "share" else unit, height, legend_top=legend_top)
+
+
+def window7(cat, metric, how):
+    """Per-name 7-day aggregate built from the last 7 daily snapshots (needs all 7 calendar days recorded).
+
+    how = "sum" (flows such as volume) or "mean" (stocks such as open interest).
+    Returns (Series or None, number of recorded days in the window)."""
+    if hist_all.empty:
+        return None, 0
+    latest = hist_all["date"].max()
+    w = hist_all[(hist_all["category"] == cat) & (hist_all["metric"] == metric)
+                 & (hist_all["date"] > latest - pd.Timedelta(days=7))]
+    ndays = w["date"].nunique()
+    if ndays < 7:
+        return None, ndays
+    piv = w.pivot_table(index="date", columns="name", values="value", aggfunc="last").fillna(0.0)
+    return (piv.sum() if how == "sum" else piv.mean()), ndays
 
 
 # ==================================================
@@ -446,37 +556,29 @@ with tab_overview:
         d = df_seg.melt(id_vars="Segment", value_vars=["Volume 24h", "Volume prev 24h"],
                         var_name="Period", value_name="USD")
         fig = px.bar(d, x="Segment", y="USD", color="Period", barmode="group",
-                     title="Volume: Today vs Previous 24h", template="plotly_white", height=420,
+                     title="Trading Volume: Today vs Previous 24h", template="plotly_white", height=420,
                      color_discrete_sequence=["#00B8F4", "#B0B0B0"])
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         d = df_seg.dropna(subset=["OI (USD)"]).melt(id_vars="Segment", value_vars=["OI (USD)", "OI prev (USD)"],
                                                     var_name="Period", value_name="USD")
         fig = px.bar(d, x="Segment", y="USD", color="Period", barmode="group",
                      title="Open Interest: Now vs Previous", template="plotly_white", height=420,
                      color_discrete_sequence=["#00B8F4", "#B0B0B0"])
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
-    ot_header("📈 Over time — Volume & Open Interest by Segment")
     oc1, oc2 = st.columns(2)
     with oc1:
-        ts_chart("Daily 24h Volume by Segment",
+        ts_chart("Trading Volume by Segment Over Time",
                  [(l, "segment", l, "volume_24h", SEG_COLORS[l]) for l in SEG_LABELS.values()],
-                 kind="bar", stack=True)
+                 kind="bar", stack=True,
+                 overlay=[("Total volume", "overall", "AXL", "volume_24h", "#000000")], legend_top=True)
     with oc2:
-        ts_chart("Open Interest by Segment",
+        ts_chart("Open Interest by Segment Over Time",
                  [(l, "segment", l, "oi_usd", SEG_COLORS[l]) for l in SEG_LABELS.values()],
-                 kind="area", stack=True)
-    oc1, oc2 = st.columns(2)
-    with oc1:
-        ts_chart("Perp & DEX Share of Volume (%)",
-                 [("Perp share", "overall", "AXL", "perp_share_pct", BLUE),
-                  ("DEX share", "overall", "AXL", "dex_share_pct", ORANGE)], unit="pct")
-    with oc2:
-        ts_chart("Markets per Segment",
-                 [(l, "segment", l, "markets", SEG_COLORS[l]) for l in SEG_LABELS.values()], unit="num")
+                 kind="area", stack=True, legend_top=True)
 
-    st.subheader("CEX vs DEX (totals)")
+    section_box("CEX vs DEX")
     tot_rows = []
     for venue, segs in raw.get("totals", {}).items():
         for k, v in segs.items():
@@ -494,44 +596,53 @@ with tab_overview:
         fig = px.bar(df_tot, x="Venue", y="Volume 24h", color="Segment", barmode="stack",
                      title="24h Volume by Venue & Segment", template="plotly_white", height=420,
                      color_discrete_map=SEG_COLORS)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         fig = px.bar(df_tot[df_tot["OI (USD)"] > 0], x="Venue", y="OI (USD)", color="Segment", barmode="stack",
                      title="Open Interest by Venue & Segment", template="plotly_white", height=420,
                      color_discrete_map=SEG_COLORS)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
     st.dataframe(df_tot, use_container_width=True, hide_index=True)
 
-    ot_header("📈 Over time — CEX vs DEX")
     oc1, oc2 = st.columns(2)
     with oc1:
-        group_chart("24h Volume by Venue & Segment", "venue_segment", "volume_24h", kind="area", top_n=6)
+        group_chart("Volume by Venue & Segment Over Time", "venue_segment", "volume_24h", kind="bar", top_n=6,
+                    color_map=VS_COLORS, legend_top=True)
     with oc2:
-        group_chart("Open Interest by Venue & Segment", "venue_segment", "oi_usd", kind="area", top_n=6)
-    oc1, oc2 = st.columns(2)
-    with oc1:
-        group_chart("Share of 24h Volume: CEX vs DEX", "venue", "volume_24h", kind="share", color_map=VENUE_COLORS)
-    with oc2:
-        group_chart("Markets by Venue", "venue", "markets", kind="line", unit="num", color_map=VENUE_COLORS)
+        group_chart("Open Interest by Venue & Segment Over Time", "venue_segment", "oi_usd", kind="bar", top_n=6,
+                    color_map=VS_COLORS, legend_top=True)
 
     st.subheader("Volume & Open Interest by Exchange")
     vol_ex = dfm.groupby(["display_name", "segment"], as_index=False)["volume_24h"].sum()
     order = (vol_ex.groupby("display_name")["volume_24h"].sum().sort_values(ascending=False).index.tolist())
     fig = px.bar(vol_ex, x="display_name", y="volume_24h", color="segment", barmode="stack",
-                 category_orders={"display_name": order}, title="24h Volume by Exchange",
+                 category_orders={"display_name": order}, title="Total Trading Volume by Exchange (24h)",
                  labels={"display_name": "Exchange", "volume_24h": "Volume (USD)", "segment": "Segment"},
                  template="plotly_white", height=500, color_discrete_map=SEG_COLORS)
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
+
+    vol7, n7 = window7("exchange", "volume_24h", "sum")
+    oi7, _n_oi7 = window7("exchange", "oi_usd", "mean")
+    if vol7 is None:
+        st.caption(f"Total Trading Volume by Exchange (7d) appears once 7 days have been recorded "
+                   f"({n7} of the last 7 days recorded so far).")
+    else:
+        v7 = vol7[vol7 > 0].sort_values(ascending=False).rename_axis("display_name").reset_index(name="volume_7d")
+        fig = px.bar(v7, x="display_name", y="volume_7d", title="Total Trading Volume by Exchange (7d)",
+                     labels={"display_name": "Exchange", "volume_7d": "Volume (USD)"},
+                     template="plotly_white", height=500, color_discrete_sequence=["#00B8F4"])
+        plot(fig)
+        st.caption("Sum of the last 7 daily snapshots (each covering 24 hours).")
 
     col_a, col_b = st.columns(2)
     with col_a:
         oi_ex = dfm.groupby("display_name", as_index=False)["oi_usd"].sum()
         oi_ex = oi_ex[oi_ex["oi_usd"] > 0].sort_values("oi_usd", ascending=False)
-        fig = px.bar(oi_ex, x="display_name", y="oi_usd", title="Open Interest by Exchange",
+        fig = px.bar(oi_ex, x="display_name", y="oi_usd", title="Open Interest by Exchange (24h)",
                      labels={"display_name": "Exchange", "oi_usd": "OI (USD)"},
                      template="plotly_white", height=450, color_discrete_sequence=["#00B8F4"])
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         share = vol_ex.groupby("display_name", as_index=False)["volume_24h"].sum().sort_values(
             "volume_24h", ascending=False)
@@ -541,23 +652,36 @@ with tab_overview:
             top = pd.concat([top, pd.DataFrame([{"display_name": "Others", "volume_24h": other}])])
         fig = px.pie(top, names="display_name", values="volume_24h", hole=0.45,
                      title="Exchange Share of 24h Volume", template="plotly_white", height=450)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
-    ot_header("📈 Over time — Exchanges")
     oc1, oc2 = st.columns(2)
     with oc1:
-        group_chart("Exchange Share of 24h Volume (top 8)", "exchange", "volume_24h", kind="share")
+        group_chart("Exchange Share of Volume Over Time", "exchange", "volume_24h", kind="share")
     with oc2:
-        group_chart("24h Volume by Exchange (top 8)", "exchange", "volume_24h", kind="area")
+        group_chart("Trading Volume by Exchange Over Time", "exchange", "volume_24h", kind="bar")
     oc1, oc2 = st.columns(2)
     with oc1:
-        group_chart("Open Interest by Exchange (top 8)", "exchange", "oi_usd", kind="area")
+        if vol7 is None:
+            st.caption("Exchange Share of 7d Volume appears once 7 days have been recorded.")
+        else:
+            s7 = vol7[vol7 > 0].sort_values(ascending=False)
+            top7 = s7.head(8).rename_axis("display_name").reset_index(name="volume_7d")
+            if len(s7) > 8:
+                top7 = pd.concat([top7, pd.DataFrame([{"display_name": "Others", "volume_7d": s7.iloc[8:].sum()}])],
+                                 ignore_index=True)
+            fig = px.pie(top7, names="display_name", values="volume_7d", hole=0.45,
+                         title="Exchange Share of 7d Volume", template="plotly_white", height=450)
+            plot(fig)
     with oc2:
-        ts_chart("Exchanges & Markets (coverage)",
-                 [("Exchanges", "overall", "AXL", "exchanges", BLUE),
-                  ("Markets", "overall", "AXL", "markets", ORANGE),
-                  ("Active markets (volume > 0)", "overall", "AXL", "active_markets", GREEN),
-                  ("Major CEX listings (of 6)", "overall", "AXL", "major_cex", PURPLE)], unit="num")
+        if oi7 is None:
+            st.caption("Open Interest by Exchange (7d) appears once 7 days have been recorded.")
+        else:
+            o7 = oi7[oi7 > 0].sort_values(ascending=False).rename_axis("display_name").reset_index(name="oi_7d")
+            fig = px.bar(o7, x="display_name", y="oi_7d", title="Open Interest by Exchange (7d)",
+                         labels={"display_name": "Exchange", "oi_7d": "OI (USD)"},
+                         template="plotly_white", height=450, color_discrete_sequence=["#00B8F4"])
+            plot(fig)
+            st.caption("Average of the last 7 daily open-interest snapshots.")
     oc1, oc2 = st.columns(2)
     with oc1:
         ts_chart("Volume Concentration: Top Exchange & Top 3 (% of volume)",
@@ -567,30 +691,29 @@ with tab_overview:
         ts_chart("Exchange HHI (0–10,000; higher = more concentrated)",
                  [("HHI", "overall", "AXL", "exchange_hhi", PURPLE)], unit="num")
 
-    st.subheader("Volume by Quote Currency")
+    section_box("Volume by Quote Currency")
     q = dfm.groupby("quote", as_index=False)["volume_24h"].sum()
     q = q[q["volume_24h"] > 0].sort_values("volume_24h", ascending=False)
     col_a, col_b = st.columns(2)
     with col_a:
-        fig = px.pie(q, names="quote", values="volume_24h", hole=0.45, title="24h Volume by Quote Asset",
+        fig = px.pie(q, names="quote", values="volume_24h", hole=0.45, title="Volume by Quote Asset (24h)",
                      template="plotly_white", height=450)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         q_bar = q.sort_values("volume_24h", ascending=True)   # largest bar at the top
         fig = px.bar(q_bar, x="volume_24h", y="quote", orientation="h",
                      title="24h Volume by Quote Asset (USD)",
                      labels={"volume_24h": "Volume (USD)", "quote": "Quote asset"},
                      template="plotly_white", height=450, color_discrete_sequence=["#00B8F4"])
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
-    ot_header("📈 Over time — Volume by Quote Asset")
     oc1, oc2 = st.columns(2)
     with oc1:
-        group_chart("24h Volume by Quote Asset (top 6)", "quote", "volume_24h", kind="area", top_n=6)
+        group_chart("Trading Volume by Quote Asset Over Time", "quote", "volume_24h", kind="bar", top_n=6)
     with oc2:
-        group_chart("Share of 24h Volume by Quote Asset (top 6)", "quote", "volume_24h", kind="share", top_n=6)
+        group_chart("Share of Trading Volume by Quote Asset Over Time", "quote", "volume_24h", kind="share", top_n=6)
 
-    st.subheader("24h Changes (markets with volume ≥ $10K)")
+    section_box("24h Changes", "(markets with volume ≥ $10K)")
     chg = dfm[dfm["volume_24h"] >= 10_000].copy()
     chg["volume_change_pct"] = chg["volume_change_24h"] * 100
     chg["price_change_pct"] = chg["price_change_24h"] * 100
@@ -605,7 +728,7 @@ with tab_overview:
             marker_color=["green" if v >= 0 else "red" for v in d["volume_change_pct"]]))
         fig.update_layout(title="Volume Change vs Previous 24h (%)", template="plotly_white",
                           height=520, xaxis_title="Market", yaxis_title="Change (%)")
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         d = chg.dropna(subset=["price_change_pct"])
         fig = go.Figure(go.Bar(
@@ -613,12 +736,11 @@ with tab_overview:
             marker_color=["green" if v >= 0 else "red" for v in d["price_change_pct"]]))
         fig.update_layout(title="Price Change 24h by Market (%)", template="plotly_white",
                           height=520, xaxis_title="Market", yaxis_title="Change (%)")
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
-    ot_header("📈 Over time — Daily Changes")
     oc1, oc2 = st.columns(2)
     with oc1:
-        ts_chart("Total Volume Change vs Previous 24h (%)",
+        ts_chart("Trading Volume Change Over Time",
                  [("Volume change", "overall", "AXL", "volume_change_pct", None)],
                  kind="signed_bar", unit="pct", zero_line=True)
     with oc2:
@@ -639,12 +761,12 @@ with tab_price:
     dfp["deviation_pct"] = (dfp["price"] / ref_price - 1) * 100
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("📍 Median Price", f"${ref_price:.5f}")
-    c2.metric("⚖️ Volume-Weighted Price", f"${vwap:.5f}")
-    c3.metric("🔻 Lowest", f"${dfp['price'].min():.5f}")
-    c4.metric("🔺 Highest", f"${dfp['price'].max():.5f}")
-    st.write(" ")
-    st.metric("↔️ Max Cross-Market Spread", f"{(dfp['price'].max() - dfp['price'].min()) / ref_price * 100:.2f}%")
+    kpi_card(c1, "Median Price", f"${ref_price:.5f}")
+    kpi_card(c2, "Volume-Weighted Price", f"${vwap:.5f}")
+    kpi_card(c3, "Lowest", f"${dfp['price'].min():.5f}")
+    kpi_card(c4, "Highest", f"${dfp['price'].max():.5f}")
+    k1, k2, k3, k4 = st.columns(4)
+    kpi_card(k1, "Max Cross-Market Spread", f"{(dfp['price'].max() - dfp['price'].min()) / ref_price * 100:.2f}%")
 
     d = dfp.sort_values("deviation_pct")
     fig = go.Figure(go.Bar(
@@ -653,7 +775,7 @@ with tab_price:
     fig.add_hline(y=0, line_dash="dash", line_color="black", line_width=1)
     fig.update_layout(title="Price Deviation from Median (%)", template="plotly_white", height=550,
                       xaxis_title="Market", yaxis_title="Deviation (%)")
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     ot_header("📈 Over time — Price & Cross-Market Dispersion")
     oc1, oc2 = st.columns(2)
@@ -680,7 +802,7 @@ with tab_price:
         fig.add_hline(y=0, line_dash="dash", line_color="black", line_width=1)
         fig.update_layout(title="Mark Price vs Index Price (%)", template="plotly_white", height=500,
                           xaxis_title="Market", yaxis_title="Premium (%)")
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
     ot_header("📈 Over time — Mark / Index Premium")
     oc1, oc2 = st.columns(2)
@@ -697,7 +819,7 @@ with tab_price:
     fig = px.bar(dfs, x="market_label", y="spread_pct", color="segment",
                  title="Best Bid/Ask Spread (%)", labels={"market_label": "Market", "spread_pct": "Spread (%)"},
                  template="plotly_white", height=500, color_discrete_map=SEG_COLORS)
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     ot_header("📈 Over time — Bid/Ask Spread")
     oc1, oc2 = st.columns(2)
@@ -730,7 +852,7 @@ with tab_perp:
     fig.add_hline(y=0, line_dash="dash", line_color="black", line_width=1)
     fig.update_layout(title="Funding Rate (8h-normalised, %)", template="plotly_white", height=520,
                       xaxis_title="Market", yaxis_title="Funding (%)")
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     col_a, col_b = st.columns(2)
     with col_a:
@@ -739,12 +861,12 @@ with tab_perp:
                      title="Annualised Funding (%) — outliers hidden",
                      labels={"market_label": "Market", "funding_annualized_pct": "Annualised (%)"},
                      template="plotly_white", height=450, color_discrete_sequence=["#00B8F4"])
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         d = dfq.dropna(subset=["funding_period_h"])
         fig = px.histogram(d, x="funding_period_h", title="Funding Period Distribution (hours)",
                            template="plotly_white", height=450, color_discrete_sequence=["#FF8A00"])
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
     ot_header("📈 Over time — Funding")
     oc1, oc2 = st.columns(2)
@@ -773,7 +895,7 @@ with tab_perp:
         fig = px.bar(d, x="market_label", y="oi_usd", color="venue", title="Open Interest by Market (USD)",
                      labels={"market_label": "Market", "oi_usd": "OI (USD)"}, template="plotly_white",
                      height=500, color_discrete_map=VENUE_COLORS)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         d = dfq.dropna(subset=["oi_change_24h"]).copy()
         d = d[d["oi_prev_usd"] >= 10_000]
@@ -783,7 +905,7 @@ with tab_perp:
             marker_color=["green" if v >= 0 else "red" for v in d["oi_change_pct"]]))
         fig.update_layout(title="OI Change 24h (%) — markets with prev OI ≥ $10K", template="plotly_white",
                           height=500, xaxis_title="Market", yaxis_title="Change (%)")
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
     ot_header("📈 Over time — Open Interest")
     oc1, oc2 = st.columns(2)
@@ -808,17 +930,17 @@ with tab_perp:
                      log_x=True, log_y=True, title="24h Volume vs OI (log scale)",
                      labels={"volume_24h": "Volume 24h (USD)", "oi_usd": "OI (USD)"},
                      template="plotly_white", height=550, color_discrete_map=VENUE_COLORS)
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     ot_header("📈 Over time — Perp Volume & Leverage")
     oc1, oc2 = st.columns(2)
     with oc1:
         ts_chart("Daily Perp Volume (24h)",
-                 [("Perp volume", "overall", "AXL", "perp_volume", BLUE)], kind="bar")
+                 [("Perp volume", "overall", "AXL", "perp_volume", PERP_COLOR)], kind="bar")
     with oc2:
         ts_chart("Max Leverage Offered (x)",
                  [("Highest", "overall", "AXL", "max_leverage", ORANGE),
-                  ("Perp (API) max", "segment", "Perp", "leverage_max", BLUE),
+                  ("Perp (API) max", "segment", "Perp", "leverage_max", PERP_COLOR),
                   ("Perp (API) min", "segment", "Perp", "leverage_min", GREY)], unit="num")
 
     st.subheader("Leverage & Contract Specs")
@@ -847,7 +969,7 @@ with tab_liq:
     fig.add_trace(go.Scatter(x=band_lbl, y=agg_ask, mode="lines+markers", name="Asks", line=dict(color="red")))
     fig.update_layout(title="Cumulative Depth by Distance from Mid Price", template="plotly_white", height=500,
                       xaxis_title="Distance from mid", yaxis_title="Depth (USD)", hovermode="x unified")
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     ot_header("📈 Over time — Aggregate Depth")
     _i2 = int(np.argmin([abs(b - 0.02) for b in BANDS])) if BANDS else None
@@ -896,7 +1018,7 @@ with tab_liq:
                  labels={"display_name": "Exchange", "Depth": "Depth (USD)"},
                  template="plotly_white", height=700,
                  color_discrete_map={"Bid": "green", "Ask": "red"})
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     ot_header("📈 Over time — Depth at the Chosen Band & by Exchange")
     _bl = band_lbl[band_idx]
@@ -918,7 +1040,7 @@ with tab_liq:
     fig.add_trace(go.Scatter(x=band_lbl, y=asks, mode="lines+markers", name="Asks", line=dict(color="red")))
     fig.update_layout(title=f"Cumulative Depth — {sel}", template="plotly_white", height=450,
                       xaxis_title="Distance from mid", yaxis_title="Depth (USD)", hovermode="x unified")
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     st.subheader("Active Liquidity (normalised-volume model)")
     dfa = dfm.dropna(subset=["nvol_active_liquidity"]).sort_values("nvol_active_liquidity", ascending=False)
@@ -927,7 +1049,7 @@ with tab_liq:
                  title="Top Markets by Active Liquidity (USD)",
                  labels={"market_label": "Market", "nvol_active_liquidity": "Active liquidity (USD)"},
                  template="plotly_white", height=500, color_discrete_map=SEG_COLORS)
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     ot_header("📈 Over time — Active Liquidity")
     oc1, oc2 = st.columns(2)
@@ -954,13 +1076,13 @@ with tab_quality:
         fig = px.bar(d, x="display_name", y="taker_fee_pct", color="segment", barmode="group",
                      title="Taker Fee (%)", labels={"display_name": "Exchange", "taker_fee_pct": "Fee (%)"},
                      template="plotly_white", height=450, color_discrete_map=SEG_COLORS)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
     with col_b:
         d = fee.dropna(subset=["maker_fee_pct"]).sort_values("maker_fee_pct")
         fig = px.bar(d, x="display_name", y="maker_fee_pct", color="segment", barmode="group",
                      title="Maker Fee (%)", labels={"display_name": "Exchange", "maker_fee_pct": "Fee (%)"},
                      template="plotly_white", height=450, color_discrete_map=SEG_COLORS)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
     ot_header("📈 Over time — Trading Fees")
     oc1, oc2 = st.columns(2)
@@ -987,18 +1109,18 @@ with tab_quality:
                  title="Top 20 Markets: Reported vs Normalised Volume",
                  labels={"market_label": "Market"}, template="plotly_white", height=550,
                  color_discrete_map={"Reported": "#B0B0B0", "Normalised": "#00B8F4"})
-    st.plotly_chart(fig, use_container_width=True)
+    plot(fig)
 
     col_a, col_b = st.columns(2)
     with col_a:
-        st.metric("Total Reported Volume", fmt_usd(dfn["nvol_reported"].sum()))
-        st.metric("Total Normalised Volume", fmt_usd(dfn["nvol_normalized"].sum()))
+        kpi_card(st, "Total Reported Volume", fmt_usd(dfn["nvol_reported"].sum()))
+        kpi_card(st, "Total Normalised Volume", fmt_usd(dfn["nvol_normalized"].sum()))
     with col_b:
         status = dfm["nvol_status"].fillna("n/a").value_counts().reset_index()
         status.columns = ["status", "count"]
         fig = px.pie(status, names="status", values="count", hole=0.45,
                      title="Normalised-Volume Coverage Status", template="plotly_white", height=380)
-        st.plotly_chart(fig, use_container_width=True)
+        plot(fig)
 
     ot_header("📈 Over time — Reported vs Normalised Volume")
     oc1, oc2 = st.columns(2)
