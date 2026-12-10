@@ -26,8 +26,8 @@ st.markdown(
 """,
     unsafe_allow_html=True
 )
-st.info("This tab shows how AXL trades across centralised and decentralised exchanges, based on the DefiLlama "
-        "Markets API. It covers trading volume and open interest by segment (perp vs spot), venue (CEX vs DEX), "
+st.info("This tab shows how AXL trades across centralised and decentralised exchanges. "
+        "It covers trading volume and open interest by segment (perp vs spot), venue (CEX vs DEX), "
         "exchange and quote asset; cross-market prices, spreads and mark/index premium; perpetual funding rates "
         "and leverage; order-book depth and liquidity; trading fees and data quality; and a raw market explorer. "
         "Each section also shows how these indicators have evolved over time, using one snapshot recorded per day.")
