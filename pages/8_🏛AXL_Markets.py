@@ -311,9 +311,14 @@ num_cols = [
     "min_order_cost", "contract_size", "nvol_reported", "nvol_normalized", "nvol_active_liquidity",
     "nvol_coverage", "nvol_daily_vol", "nvol_band"
 ]
+# The API omits some fields (e.g. the normalised-volume block "nvol", "freshness") for some tokens/markets,
+# so make sure every column used below exists, otherwise dropna/selection raises a KeyError.
+for c in num_cols + ["nvol_status", "fresh_volume", "fresh_depth", "fresh_funding", "fresh_oi",
+                     "depth_ask_usd", "depth_bid_usd", "display_name", "symbol", "segment", "venue"]:
+    if c not in dfm.columns:
+        dfm[c] = np.nan
 for c in num_cols:
-    if c in dfm.columns:
-        dfm[c] = pd.to_numeric(dfm[c], errors="coerce")
+    dfm[c] = pd.to_numeric(dfm[c], errors="coerce")
 
 dfm["market_label"] = dfm["display_name"] + " | " + dfm["symbol"].str.upper() + " | " + dfm["segment"]
 mid = (dfm["best_bid"] + dfm["best_ask"]) / 2
@@ -1091,11 +1096,14 @@ with tab_liq:
     st.subheader("Active Liquidity (normalised-volume model)")
     dfa = dfm.dropna(subset=["nvol_active_liquidity"]).sort_values("nvol_active_liquidity", ascending=False)
     dfa = dfa[dfa["nvol_active_liquidity"] > 0].head(25)
-    fig = px.bar(dfa, x="market_label", y="nvol_active_liquidity", color="segment",
-                 title="Top Markets by Active Liquidity (USD)",
-                 labels={"market_label": "Market", "nvol_active_liquidity": "Active liquidity (USD)"},
-                 template="plotly_white", height=500, color_discrete_map=SEG_COLORS)
-    plot(fig)
+    if dfa.empty:
+        st.info("The API returned no active-liquidity data for the current markets.")
+    else:
+        fig = px.bar(dfa, x="market_label", y="nvol_active_liquidity", color="segment",
+                     title="Top Markets by Active Liquidity (USD)",
+                     labels={"market_label": "Market", "nvol_active_liquidity": "Active liquidity (USD)"},
+                     template="plotly_white", height=500, color_discrete_map=SEG_COLORS)
+        plot(fig)
 
     ot_header("📈 Over time — Active Liquidity")
     oc1, oc2 = st.columns(2)
@@ -1147,26 +1155,29 @@ with tab_quality:
     dfn = dfn[dfn["nvol_reported"] > 0].sort_values("nvol_reported", ascending=False)
     dfn["normalized_ratio"] = dfn["nvol_normalized"] / dfn["nvol_reported"]
 
-    top_n = dfn.head(20)
-    d = top_n.melt(id_vars="market_label", value_vars=["nvol_reported", "nvol_normalized"],
-                   var_name="Metric", value_name="USD")
-    d["Metric"] = d["Metric"].map({"nvol_reported": "Reported", "nvol_normalized": "Normalised"})
-    fig = px.bar(d, x="market_label", y="USD", color="Metric", barmode="group",
-                 title="Top 20 Markets: Reported vs Normalised Volume",
-                 labels={"market_label": "Market"}, template="plotly_white", height=550,
-                 color_discrete_map={"Reported": "#B0B0B0", "Normalised": "#00B8F4"})
-    plot(fig)
-
-    col_a, col_b = st.columns(2)
-    with col_a:
-        kpi_card(st, "Total Reported Volume", fmt_usd(dfn["nvol_reported"].sum()))
-        kpi_card(st, "Total Normalised Volume", fmt_usd(dfn["nvol_normalized"].sum()))
-    with col_b:
-        status = dfm["nvol_status"].fillna("n/a").value_counts().reset_index()
-        status.columns = ["status", "count"]
-        fig = px.pie(status, names="status", values="count", hole=0.45,
-                     title="Normalised-Volume Coverage Status", template="plotly_white", height=380)
+    if dfn.empty:
+        st.info("The API returned no normalised-volume data for the current markets.")
+    else:
+        top_n = dfn.head(20)
+        d = top_n.melt(id_vars="market_label", value_vars=["nvol_reported", "nvol_normalized"],
+                       var_name="Metric", value_name="USD")
+        d["Metric"] = d["Metric"].map({"nvol_reported": "Reported", "nvol_normalized": "Normalised"})
+        fig = px.bar(d, x="market_label", y="USD", color="Metric", barmode="group",
+                     title="Top 20 Markets: Reported vs Normalised Volume",
+                     labels={"market_label": "Market"}, template="plotly_white", height=550,
+                     color_discrete_map={"Reported": "#B0B0B0", "Normalised": "#00B8F4"})
         plot(fig)
+
+        col_a, col_b = st.columns(2)
+        with col_a:
+            kpi_card(st, "Total Reported Volume", fmt_usd(dfn["nvol_reported"].sum()))
+            kpi_card(st, "Total Normalised Volume", fmt_usd(dfn["nvol_normalized"].sum()))
+        with col_b:
+            status = dfm["nvol_status"].fillna("n/a").value_counts().reset_index()
+            status.columns = ["status", "count"]
+            fig = px.pie(status, names="status", values="count", hole=0.45,
+                         title="Normalised-Volume Coverage Status", template="plotly_white", height=380)
+            plot(fig)
 
     ot_header("📈 Over time — Reported vs Normalised Volume")
     oc1, oc2 = st.columns(2)
