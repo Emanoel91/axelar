@@ -47,8 +47,37 @@ st.set_page_config(
     page_icon="https://axelarscan.io/logos/logo.png",
     layout="wide"
 )
-st.title("🛠 ITS Token Deployments")
-st.info("⏳On-chain data retrieval may take a few moments. Please wait while the results load.")
+st.markdown(
+    """
+<div style="display:flex; align-items:center; gap:15px; margin-bottom:6px;">
+<img src="https://images.cryptorank.io/coins/150x150.axelar1663924228506.png" alt="Axelar" style="width:56px; height:56px; border-radius:50%;">
+<h1 style="margin:0;">ITS Token Deployments</h1>
+</div>
+""",
+    unsafe_allow_html=True
+)
+
+KPI_COLOR = "#ff7f27"
+KPI_DARK = "#9a4a0c"
+
+
+def kpi_card(col, label, value, sub=None, sub_color=KPI_DARK):
+    """KPI card (same design as the AXL Markets tab)."""
+    sub_html = (f'<div style="font-size:14px; font-weight:700; color:{sub_color}; margin-top:2px;">{sub}</div>'
+                if sub else '<div style="font-size:14px; margin-top:2px;">&nbsp;</div>')
+    col.markdown(
+        f"""
+<div style="background:linear-gradient(180deg,#fff6ef 0%,#ffe6d3 100%); border:1.5px solid {KPI_COLOR};
+            border-left:6px solid {KPI_COLOR}; border-radius:14px; padding:14px 16px; margin-bottom:14px;
+            box-shadow:0 2px 8px rgba(255,127,39,0.20); min-height:118px;">
+  <div style="font-size:14px; font-weight:700; color:{KPI_DARK};">{label}</div>
+  <div style="font-size:28px; font-weight:800; color:#1a1a1a; line-height:1.25; word-break:break-word;">{value}</div>
+  {sub_html}
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+
 
 # ------ SIDEBAR ---------
 
@@ -339,6 +368,69 @@ st.plotly_chart(
     fig,
     use_container_width=True
 )
+
+# =====================================================
+# YEAR-OVER-YEAR BARS (months / quarters of the selected range)
+# =====================================================
+
+yoy = chart_df.copy()
+yoy["year"] = yoy["Deployment Date"].dt.year
+yoy["month_num"] = yoy["Deployment Date"].dt.month
+yoy["quarter_num"] = yoy["Deployment Date"].dt.quarter
+
+MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+QUARTER_LABELS = ["Q1", "Q2", "Q3", "Q4"]
+YEAR_COLORS = ["#00C853", "#3F51B5", "#FF9800", "#E91E63", "#00BCD4", "#9C27B0", "#FFEB3B", "#795548"]
+
+
+def yoy_bar(period_col, labels, title):
+    """Clustered bars: one group per month / quarter, one bar per year (unique tokens deployed)."""
+    g = yoy.groupby(["year", period_col])["tokenID"].nunique().reset_index(name="Deployments")
+
+    if g.empty:
+        st.info("No data in the selected range.")
+        return
+
+    fig = go.Figure()
+
+    for i, year in enumerate(sorted(g["year"].unique())):
+        sub = g[g["year"] == year].set_index(period_col)["Deployments"]
+        values = [sub.get(n + 1) for n in range(len(labels))]      # None = no deployments data
+
+        fig.add_trace(
+            go.Bar(
+                x=labels,
+                y=values,
+                name=str(year),
+                marker_color=YEAR_COLORS[i % len(YEAR_COLORS)],
+                hovertemplate="<b>%{fullData.name}</b> — %{x}<br>Deployments: %{y:,}<extra></extra>"
+            )
+        )
+
+    fig.update_layout(
+        title=title,
+        barmode="group",
+        template="plotly_dark",
+        height=450,
+        xaxis_title="",
+        yaxis_title="Unique Token Deployments",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title_text=""),
+        title_x=0, title_y=0.97, title_yanchor="top",
+        margin=dict(l=20, r=20, t=110, b=20)
+    )
+    fig.update_xaxes(categoryorder="array", categoryarray=labels)
+
+    st.plotly_chart(fig, use_container_width=True)
+
+
+col1, col2 = st.columns(2)
+
+with col1:
+    yoy_bar("month_num", MONTH_LABELS, "Token Deployments by Month of Year")
+
+with col2:
+    yoy_bar("quarter_num", QUARTER_LABELS, "Token Deployments by Quarter of Year")
+
 # =====================================================
 # KPI CARDS
 # =====================================================
@@ -403,44 +495,16 @@ deployments_30d = (
 
 row1_col1, row1_col2, row1_col3 = st.columns(3)
 
-with row1_col1:
-    st.metric(
-        "Total Deployments",
-        f"{total_deployments:,}"
-    )
-
-with row1_col2:
-    st.metric(
-        "Total Unique Tokens",
-        f"{total_unique_tokens:,}"
-    )
-
-with row1_col3:
-    st.metric(
-        "Active Chains",
-        active_chains
-    )
-
+kpi_card(row1_col1, "Total Deployments", f"{total_deployments:,}")
+kpi_card(row1_col2, "Total Unique Tokens", f"{total_unique_tokens:,}")
+kpi_card(row1_col3, "Active Chains", f"{active_chains:,}")
 
 row2_col1, row2_col2, row2_col3 = st.columns(3)
 
-with row2_col1:
-    st.metric(
-        "Average Chains / Token",
-        f"{avg_chains_per_token:.2f}"
-    )
+kpi_card(row2_col1, "Average Chains / Token", f"{avg_chains_per_token:.2f}")
+kpi_card(row2_col2, "Latest Deployment", latest_deployment)
+kpi_card(row2_col3, "Deployments (Last 30 Days)", f"{deployments_30d:,}")
 
-with row2_col2:
-    st.metric(
-        "Latest Deployment",
-        latest_deployment
-    )
-
-with row2_col3:
-    st.metric(
-        "Deployments (Last 30 Days)",
-        f"{deployments_30d:,}"
-    )
 # =====================================================
 # STACKED BAR CHARTS
 # =====================================================
