@@ -49,6 +49,64 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# --------- PRESENTATION HELPERS ------------------------------------------------
+KPI_COLOR = "#ff7f27"
+KPI_DARK = "#9a4a0c"
+POS_COLOR, NEG_COLOR = "#16a34a", "#dc2626"
+
+
+def kpi_card(col, label, value, sub=None, sub_color=KPI_DARK):
+    """KPI card (same design as the AXL Markets tab); `sub` is the footnote under the value."""
+    sub_html = (f'<div style="font-size:14px; font-weight:700; color:{sub_color}; margin-top:2px;">{sub}</div>'
+                if sub else '<div style="font-size:14px; margin-top:2px;">&nbsp;</div>')
+    col.markdown(
+        f"""
+<div style="background:linear-gradient(180deg,#fff6ef 0%,#ffe6d3 100%); border:1.5px solid {KPI_COLOR};
+            border-left:6px solid {KPI_COLOR}; border-radius:14px; padding:14px 16px; margin-bottom:14px;
+            box-shadow:0 2px 8px rgba(255,127,39,0.20); min-height:118px;">
+  <div style="font-size:14px; font-weight:700; color:{KPI_DARK};">{label}</div>
+  <div style="font-size:28px; font-weight:800; color:#1a1a1a; line-height:1.25; word-break:break-word;">{value}</div>
+  {sub_html}
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+
+
+def section_box(title):
+    """Full-width box in the KPI-card style used as a section title."""
+    st.markdown(
+        f"""
+<div style="background:linear-gradient(180deg,#fff6ef 0%,#ffe6d3 100%); border:1.5px solid {KPI_COLOR};
+            border-left:6px solid {KPI_COLOR}; border-radius:14px; padding:14px 18px; margin:18px 0 14px 0;
+            box-shadow:0 2px 8px rgba(255,127,39,0.20); font-size:26px; font-weight:800; color:#1a1a1a;">
+{title}
+</div>
+""",
+        unsafe_allow_html=True,
+    )
+
+
+def change_sub(now, prev, label="previous 30d"):
+    """Footnote (text, colour) with the % change vs the previous period; (None, ...) when not computable."""
+    if prev is None or pd.isna(prev) or prev == 0 or now is None or pd.isna(now):
+        return None, KPI_DARK
+    chg = (now - prev) / prev * 100
+    arrow = "▲" if chg > 0 else "▼" if chg < 0 else "●"
+    color = POS_COLOR if chg > 0 else NEG_COLOR if chg < 0 else "#6b7280"
+    return f"{arrow} {chg:+.1f}% vs {label}", color
+
+
+def plot(fig, selected=True):
+    """Show a chart: larger title and, for charts driven by the filters, a light 'Selected Range' sub-title."""
+    ttl = fig.layout.title.text if (fig.layout.title is not None and fig.layout.title.text) else ""
+    if selected and ttl:
+        ttl = f'{ttl}<br><sup><span style="color:#9aa0a6;">Selected Range</span></sup>'
+    fig.update_layout(title=dict(text=ttl, x=0, xanchor="left", y=0.97, yanchor="top"),
+                      title_font_size=20, margin=dict(t=95 if selected else 70))
+    st.plotly_chart(fig, use_container_width=True)
+
+
 # --------- LOAD DATA ------------------------------------------------
 def _fetch_interchain():
     """Fetch the Axelarscan chart; returns (records, error_message)."""
@@ -156,9 +214,15 @@ st.sidebar.markdown(
 
 # ----- TITLE ------------------------------------------------
 
-st.title("🚀 Interchain Analysis")
-
-st.info("⏳On-chain data retrieval may take a few moments. Please wait while the results load.")
+st.markdown(
+    """
+<div style="display:flex; align-items:center; gap:15px; margin-bottom:6px;">
+<img src="https://images.cryptorank.io/coins/150x150.axelar1663924228506.png" alt="Axelar" style="width:56px; height:56px; border-radius:50%;">
+<h1 style="margin:0;">Interchain Analysis</h1>
+</div>
+""",
+    unsafe_allow_html=True
+)
 
 # ------ FILTERS ------------------------------------------------
 
@@ -226,240 +290,82 @@ grouped["total_volume"] = (
     grouped["transfers_volume"]
 )
 
-# --------------- BASE STATS -------------------------------------------
-daily_df = df.copy()
+# -------------- KPIs ------------------------------------------------
+# Row 1 follows the filters; rows 2 and 3 always use the last 30 days of all data (not affected by the filters).
+total_txs_sel = grouped["total_txs"].sum()
+total_vol_sel = grouped["total_volume"].sum()
 
-daily_df["day"] = daily_df["timestamp"].dt.date
-
-daily_grouped = (
-    daily_df.groupby("day")
-    .sum(numeric_only=True)
-    .reset_index()
-)
-
-daily_grouped["daily_volume"] = (
-    daily_grouped["gmp_volume"] +
-    daily_grouped["transfers_volume"]
-)
-
-daily_grouped["daily_txs"] = (
-    daily_grouped["gmp_num_txs"] +
-    daily_grouped["transfers_num_txs"]
-)
-
-avg_daily_volume = daily_grouped["daily_volume"].mean()
-avg_daily_txs = daily_grouped["daily_txs"].mean()
-
-weekly_df = df.copy()
-
-weekly_df["week"] = (
-    weekly_df["timestamp"]
-    .dt
-    .to_period("W")
-    .apply(lambda r: r.start_time)
-)
-
-weekly_grouped = (
-    weekly_df.groupby("week")
-    .sum(numeric_only=True)
-    .reset_index()
-)
-
-weekly_grouped["weekly_volume"] = (
-    weekly_grouped["gmp_volume"] +
-    weekly_grouped["transfers_volume"]
-)
-
-weekly_grouped["weekly_txs"] = (
-    weekly_grouped["gmp_num_txs"] +
-    weekly_grouped["transfers_num_txs"]
-)
-
-avg_weekly_volume = weekly_grouped["weekly_volume"].mean()
-avg_weekly_txs = weekly_grouped["weekly_txs"].mean()
-
-# -------------- KPI ROW 1 ------------------------------------------------
 col1, col2, col3 = st.columns(3)
+kpi_card(col1, "Total Transactions", f"{total_txs_sel:,.0f}")
+kpi_card(col2, "Total Volume", f"${total_vol_sel:,.0f}")
+kpi_card(col3, "Average Volume per Txn", f"${total_vol_sel / max(total_txs_sel, 1):,.2f}")
 
-with col1:
-    st.metric(
-        "Total Transactions",
-        f"{grouped['total_txs'].sum():,}"
-    )
-
-with col2:
-    st.metric(
-        "Total Volume",
-        f"${grouped['total_volume'].sum():,.0f}"
-    )
-
-with col3:
-
-    avg_volume_per_tx = (
-        grouped["total_volume"].sum() /
-        max(grouped["total_txs"].sum(), 1)
-    )
-
-    st.metric(
-        "Avg Volume / Tx",
-        f"${avg_volume_per_tx:,.2f}"
-    )
-
-# -------------- KPI ROW 2 -------------------------------------------------------------
-col1, col2, col3, col4 = st.columns(4)
-
-with col1:
-    st.metric(
-        "Avg Daily Volume",
-        f"${avg_daily_volume:,.0f}"
-    )
-
-with col2:
-    st.metric(
-        "Avg Weekly Volume",
-        f"${avg_weekly_volume:,.0f}"
-    )
-
-with col3:
-    st.metric(
-        "Avg Daily Transactions",
-        f"{avg_daily_txs:,.0f}"
-    )
-
-with col4:
-    st.metric(
-        "Avg Weekly Transactions",
-        f"{avg_weekly_txs:,.0f}"
-    )
-
-# ---------- KPI ROW 3 ------------------------------------------------
-
-def pct_change(series):
-
-    if len(series) < 2:
-        return 0
-
-    return (
-        (
-            series.iloc[-1] - series.iloc[-2]
-        ) / max(series.iloc[-2], 1)
-    ) * 100
+_all = df_raw.copy()
+_all["day"] = _all["timestamp"].dt.floor("D")
+_daily = _all.groupby("day").sum(numeric_only=True)
+_daily["vol"] = _daily["gmp_volume"] + _daily["transfers_volume"]
+_daily["txs"] = _daily["gmp_num_txs"] + _daily["transfers_num_txs"]
+_last_day = _daily.index.max()
 
 
-def last_diff(series):
+def _window(offset):
+    """30 calendar days ending `offset` x 30 days before the last data day (None if not covered by the data)."""
+    end = _last_day - pd.Timedelta(days=30 * offset)
+    start = end - pd.Timedelta(days=29)
+    if start < _daily.index.min():
+        return None
+    w = _daily.reindex(pd.date_range(start, end), fill_value=0)
+    return {
+        "txs": w["txs"].sum(), "vol": w["vol"].sum(),
+        "avg_txs": w["txs"].mean(), "avg_vol": w["vol"].mean(),
+        "per_tx": w["vol"].sum() / max(w["txs"].sum(), 1), "median_vol": w["vol"].median(),
+    }
 
-    if len(series) < 2:
-        return 0
 
-    return series.iloc[-1] - series.iloc[-2]
+cur30, prev30 = _window(0), _window(1)
 
 
-# WEEKLY
-df_w = df_raw.copy()
+def kpi30(col, label, key, fmt):
+    now = cur30[key] if cur30 else None
+    prev = prev30[key] if prev30 else None
+    sub, color = change_sub(now, prev)
+    kpi_card(col, label, "-" if now is None else fmt(now), sub, color)
 
-df_w["week"] = (
-    df_w["timestamp"]
-    .dt
-    .to_period("W")
-    .apply(lambda r: r.start_time)
-)
 
-w_group = (
-    df_w.groupby("week")
-    .sum(numeric_only=True)
-    .reset_index()
-)
+_f_int = lambda v: f"{v:,.0f}"
+_f_usd = lambda v: f"${v:,.0f}"
+_f_usd2 = lambda v: f"${v:,.2f}"
 
-w_group = w_group.sort_values("week")
+col1, col2, col3 = st.columns(3)
+kpi30(col1, "Avg Daily Transactions (30d)", "avg_txs", _f_int)
+kpi30(col2, "Avg Daily Volume (30d)", "avg_vol", _f_usd)
+kpi30(col3, "Avg Volume per Txn (30d)", "per_tx", _f_usd2)
 
-w_group["tx"] = (
-    w_group["gmp_num_txs"] +
-    w_group["transfers_num_txs"]
-)
-
-w_group["vol"] = (
-    w_group["gmp_volume"] +
-    w_group["transfers_volume"]
-)
-
-weekly_tx_change = pct_change(w_group["tx"])
-weekly_vol_change = pct_change(w_group["vol"])
-
-weekly_tx_diff = last_diff(w_group["tx"])
-weekly_vol_diff = last_diff(w_group["vol"])
-
-# MONTHLY
-df_m = df_raw.copy()
-
-df_m["month"] = (
-    df_m["timestamp"]
-    .dt
-    .to_period("M")
-    .apply(lambda r: r.start_time)
-)
-
-m_group = (
-    df_m.groupby("month")
-    .sum(numeric_only=True)
-    .reset_index()
-)
-
-m_group = m_group.sort_values("month")
-
-m_group["tx"] = (
-    m_group["gmp_num_txs"] +
-    m_group["transfers_num_txs"]
-)
-
-m_group["vol"] = (
-    m_group["gmp_volume"] +
-    m_group["transfers_volume"]
-)
-
-monthly_tx_change = pct_change(m_group["tx"])
-monthly_vol_change = pct_change(m_group["vol"])
-
-monthly_tx_diff = last_diff(m_group["tx"])
-monthly_vol_diff = last_diff(m_group["vol"])
-
-# DISPLAY
-col1, col2, col3, col4 = st.columns(4)
-
-with col1:
-    st.metric(
-        "Weekly Volume % Change",
-        f"{weekly_vol_change:.2f}%",
-        delta=f"{weekly_vol_diff:,.0f}",
-        delta_color="normal"
-    )
-
-with col2:
-    st.metric(
-        "Weekly Tx % Change",
-        f"{weekly_tx_change:.2f}%",
-        delta=f"{weekly_tx_diff:,.0f}",
-        delta_color="normal"
-    )
-
-with col3:
-    st.metric(
-        "Monthly Volume % Change",
-        f"{monthly_vol_change:.2f}%",
-        delta=f"{monthly_vol_diff:,.0f}",
-        delta_color="normal"
-    )
-
-with col4:
-    st.metric(
-        "Monthly Tx % Change",
-        f"{monthly_tx_change:.2f}%",
-        delta=f"{monthly_tx_diff:,.0f}",
-        delta_color="normal"
-    )
+col1, col2, col3 = st.columns(3)
+kpi30(col1, "Total Transactions (30d)", "txs", _f_int)
+kpi30(col2, "Total Volume (30d)", "vol", _f_usd)
+kpi30(col3, "Median Daily Volume (30d)", "median_vol", _f_usd)
 
 # -------------- COLORS ------------------------------------------------
 GMP_COLOR = "#ff7400"
 TRANSFER_COLOR = "#00a1f7"
+
+# -------------- VOLUME (BARS, LEFT AXIS) + TRANSACTIONS (LINE, RIGHT AXIS) ----------------------------
+fig_combo = go.Figure()
+fig_combo.add_trace(go.Bar(
+    x=grouped["period"], y=grouped["total_volume"], name="Volume", marker_color="#2563EB", yaxis="y"))
+fig_combo.add_trace(go.Scatter(
+    x=grouped["period"], y=grouped["total_txs"], name="Transactions", mode="lines",
+    line=dict(color="#16a34a", width=2.5), yaxis="y2"))
+fig_combo.update_layout(
+    title="Interchain Volume & Transactions Over Time",
+    template="plotly_white", height=480, hovermode="x unified",
+    xaxis_title="",
+    yaxis=dict(title="Volume (USD)", side="left", tickprefix="$", tickformat=".3~s"),
+    yaxis2=dict(title="Transactions", side="right", overlaying="y", showgrid=False),
+    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5),
+)
+plot(fig_combo)
 
 # -------------- CHARTS ROW 4 ---------------------------------------------------------
 
@@ -488,10 +394,7 @@ with col1:
         title="Transactions Over Time"
     )
 
-    st.plotly_chart(
-        fig1,
-        use_container_width=True
-    )
+    plot(fig1)
 
 with col2:
 
@@ -516,10 +419,7 @@ with col2:
         title="Volume Over Time"
     )
 
-    st.plotly_chart(
-        fig2,
-        use_container_width=True
-    )
+    plot(fig2)
 
 # -------------- CHARTS ROW 5 (NEW) -------------------------------------------------------------------
 
@@ -625,10 +525,7 @@ with col1:
         hovermode="x unified"
     )
 
-    st.plotly_chart(
-        fig5,
-        use_container_width=True
-    )
+    plot(fig5)
 
 # ------------ TX CHART ----------------------------------------------------
 with col2:
@@ -669,64 +566,12 @@ with col2:
         hovermode="x unified"
     )
 
-    st.plotly_chart(
-        fig6,
-        use_container_width=True
-    )
-
-# ------------ DONUT CHARTS ROW 6 -----------------------------------------------
-col1, col2 = st.columns(2)
-
-with col1:
-
-    tx_df = pd.DataFrame({
-        "Service": ["GMP", "Transfers"],
-        "Value": [
-            grouped["gmp_num_txs"].sum(),
-            grouped["transfers_num_txs"].sum()
-        ]
-    })
-
-    fig3 = px.pie(
-        tx_df,
-        names="Service",
-        values="Value",
-        hole=0.5,
-        title="Transactions Share"
-    )
-
-    st.plotly_chart(
-        fig3,
-        use_container_width=True
-    )
-
-with col2:
-
-    vol_df = pd.DataFrame({
-        "Service": ["GMP", "Transfers"],
-        "Value": [
-            grouped["gmp_volume"].sum(),
-            grouped["transfers_volume"].sum()
-        ]
-    })
-
-    fig4 = px.pie(
-        vol_df,
-        names="Service",
-        values="Value",
-        hole=0.5,
-        title="Volume Share"
-    )
-
-    st.plotly_chart(
-        fig4,
-        use_container_width=True
-    )
+    plot(fig6)
 
 # ------------- COHORT ANALYSIS -------------------------------------------------------
 
 st.markdown("---")
-st.subheader("📊 Cohort Analysis")
+section_box("Cohort Analysis")
 
 cohort_df = df.copy()
 
@@ -811,10 +656,7 @@ with col1:
         height=500
     )
 
-    st.plotly_chart(
-        fig_cohort_volume,
-        use_container_width=True
-    )
+    plot(fig_cohort_volume)
 
 # -------------- TX HEATMAP -------------------------------------------------------
 with col2:
@@ -836,14 +678,52 @@ with col2:
         height=500
     )
 
-    st.plotly_chart(
-        fig_cohort_tx,
-        use_container_width=True
+    plot(fig_cohort_tx)
+
+# ---------- YEAR-OVER-YEAR BARS (months / quarters) -------------------------------------
+yoy = df.copy()
+yoy["year"] = yoy["timestamp"].dt.year.astype(str)
+yoy["month_num"] = yoy["timestamp"].dt.month
+yoy["quarter_num"] = yoy["timestamp"].dt.quarter
+yoy["total_volume"] = yoy["gmp_volume"] + yoy["transfers_volume"]
+yoy["total_txs"] = yoy["gmp_num_txs"] + yoy["transfers_num_txs"]
+
+MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+QUARTER_LABELS = ["Q1", "Q2", "Q3", "Q4"]
+
+
+def yoy_bar(period_col, labels, value_col, title, ytitle):
+    """Clustered bars: one group per month / quarter, one bar per year."""
+    g = yoy.groupby(["year", period_col], as_index=False)[value_col].sum()
+    if g.empty:
+        st.info("No data in the selected range.")
+        return
+    g["period"] = g[period_col].map(lambda i: labels[int(i) - 1])
+    fig = px.bar(
+        g, x="period", y=value_col, color="year", barmode="group",
+        category_orders={"period": labels, "year": sorted(g["year"].unique())},
+        labels={"period": "", value_col: ytitle, "year": "Year"}, title=title,
     )
+    fig.update_layout(legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5,
+                                  title_text=""), height=450)
+    plot(fig)
+
+
+col1, col2 = st.columns(2)
+with col1:
+    yoy_bar("month_num", MONTH_LABELS, "total_volume", "Volume by Month of Year", "Volume (USD)")
+with col2:
+    yoy_bar("month_num", MONTH_LABELS, "total_txs", "Transactions by Month of Year", "Transactions")
+
+col1, col2 = st.columns(2)
+with col1:
+    yoy_bar("quarter_num", QUARTER_LABELS, "total_volume", "Volume by Quarter of Year", "Volume (USD)")
+with col2:
+    yoy_bar("quarter_num", QUARTER_LABELS, "total_txs", "Transactions by Quarter of Year", "Transactions")
 
 # ------------- ADVANCED ANALYTICS -------------------------------------------------
 st.markdown("---")
-st.header("📈 Advanced Analytics")
+section_box("Advanced Analytics")
 
 # ---------------- PREPARE DAILY DATA ---------------------------------------------
 advanced_df = df.copy()
@@ -873,7 +753,7 @@ daily_adv["total_txs"] = (
 )
 
 # ----------- ROLLING COHORT --------------------------------------
-st.subheader("🔄 Rolling Cohort Analysis")
+section_box("Rolling Cohort Analysis")
 
 daily_adv["rolling_7d_volume"] = (
     daily_adv["total_volume"]
@@ -931,10 +811,7 @@ with col1:
         hovermode="x unified"
     )
 
-    st.plotly_chart(
-        fig_roll_vol,
-        use_container_width=True
-    )
+    plot(fig_roll_vol)
 
 # --------- ROLLING TX ------------------------------------------
 with col2:
@@ -966,13 +843,10 @@ with col2:
         hovermode="x unified"
     )
 
-    st.plotly_chart(
-        fig_roll_tx,
-        use_container_width=True
-    )
+    plot(fig_roll_tx)
 
 # ----------- VOLUME DECAY COHORT ---------------------------------------------------
-st.subheader("📉 Volume Decay Cohort")
+section_box("Volume Decay Cohort")
 volume_decay = daily_adv.copy()
 peak_volume = volume_decay["total_volume"].max()
 volume_decay["decay_pct"] = (
@@ -997,13 +871,10 @@ fig_decay.update_layout(
     hovermode="x unified"
 )
 
-st.plotly_chart(
-    fig_decay,
-    use_container_width=True
-)
+plot(fig_decay)
 
 # ------------ WEEKDAY ANALYSIS --------------------------------------
-st.subheader("📅 Weekday Analysis")
+section_box("Weekday Analysis")
 
 # ------------ PREPARE DATA ----------------------------------------
 weekday_df = df.copy()
@@ -1160,10 +1031,7 @@ with col1:
         )
     )
 
-    st.plotly_chart(
-        fig_volume,
-        use_container_width=True
-    )
+    plot(fig_volume)
 
 # TRANSACTION CHART
 
@@ -1215,7 +1083,4 @@ with col2:
         )
     )
 
-    st.plotly_chart(
-        fig_tx,
-        use_container_width=True
-    )
+    plot(fig_tx)
