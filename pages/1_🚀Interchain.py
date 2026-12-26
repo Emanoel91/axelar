@@ -349,7 +349,7 @@ kpi30(col3, "Median Daily Volume (30d)", "median_vol", _f_usd)
 # -------------- COLORS ------------------------------------------------
 GMP_COLOR = "#ff7400"
 TRANSFER_COLOR = "#00a1f7"
-st.markdown(" ")
+
 # -------------- VOLUME (BARS, LEFT AXIS) + TRANSACTIONS (LINE, RIGHT AXIS) ----------------------------
 fig_combo = go.Figure()
 fig_combo.add_trace(go.Bar(
@@ -569,6 +569,8 @@ with col2:
     plot(fig6)
 
 # ------------- COHORT ANALYSIS -------------------------------------------------------
+
+st.markdown("---")
 section_box("Cohort Analysis")
 
 cohort_df = df.copy()
@@ -718,6 +720,10 @@ with col1:
     yoy_bar("quarter_num", QUARTER_LABELS, "total_volume", "Volume by Quarter of Year", "Volume (USD)")
 with col2:
     yoy_bar("quarter_num", QUARTER_LABELS, "total_txs", "Transactions by Quarter of Year", "Transactions")
+
+# ------------- ADVANCED ANALYTICS -------------------------------------------------
+st.markdown("---")
+section_box("Advanced Analytics")
 
 # ---------------- PREPARE DAILY DATA ---------------------------------------------
 advanced_df = df.copy()
@@ -1078,3 +1084,77 @@ with col2:
     )
 
     plot(fig_tx)
+
+
+# ------------- DISTRIBUTION OF DAILY VOLUME / TRANSACTIONS (DAYS PER YEAR) ---------------------------
+section_box("Daily Activity Distribution")
+
+dist = df.copy()
+dist["day"] = dist["timestamp"].dt.floor("D")
+dist = dist.groupby("day").sum(numeric_only=True)
+dist["daily_volume"] = dist["gmp_volume"] + dist["transfers_volume"]
+dist["daily_txs"] = dist["gmp_num_txs"] + dist["transfers_num_txs"]
+if not dist.empty:                                   # days without any record count as zero-activity days
+    dist = dist.reindex(pd.date_range(dist.index.min(), dist.index.max()), fill_value=0)
+dist["year"] = dist.index.year.astype(str)
+
+VOL_BINS = [-float("inf"), 1e5, 1e6, 1e7, 1e8, float("inf")]
+VOL_LABELS = ["V<=100k$", "100k$<V<=1M$", "1M$<V<=10M$", "10M$<V<=100M$", "V>100M$"]
+TX_BINS = [-float("inf"), 1e3, 5e3, 1e4, 2e4, 5e4, 1e5, float("inf")]
+TX_LABELS = ["n<=1k", "1k<n<=5k", "5k<n<=10k", "10k<n<=20k", "20k<n<=50k", "50k<n<=100k", "n>100k"]
+
+
+def days_table(value_col, bins, labels):
+    """Number of days per year (rows) falling in each class (columns), classes in the given order."""
+    cls = pd.cut(dist[value_col], bins=bins, labels=labels, right=True)
+    return (
+        pd.crosstab(dist["year"], cls)
+        .reindex(columns=labels, fill_value=0)
+        .sort_index()
+    )
+
+
+def days_bar(table, title, xtitle):
+    fig = go.Figure()
+    for year in table.index:
+        fig.add_trace(go.Bar(x=list(table.columns), y=table.loc[year].values, name=str(year)))
+    fig.update_layout(
+        title=title, barmode="group", xaxis_title=xtitle, yaxis_title="Number of Days",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title_text=""),
+        height=450,
+    )
+    fig.update_xaxes(categoryorder="array", categoryarray=list(table.columns))
+    plot(fig)
+
+
+def days_heatmap(table, title, xtitle, colorscale):
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=table.values, x=list(table.columns), y=list(table.index),
+            colorscale=colorscale, colorbar_title="Days",
+            text=table.values, texttemplate="%{text}",
+            hovertemplate="Year: %{y}<br>%{x}<br>Days: %{z}<extra></extra>",
+        )
+    )
+    fig.update_layout(title=title, xaxis_title=xtitle, yaxis_title="Year", height=450)
+    fig.update_yaxes(type="category")
+    plot(fig)
+
+
+if dist.empty:
+    st.info("No data in the selected range.")
+else:
+    vol_days = days_table("daily_volume", VOL_BINS, VOL_LABELS)
+    tx_days = days_table("daily_txs", TX_BINS, TX_LABELS)
+
+    col1, col2 = st.columns(2)
+    with col1:
+        days_bar(vol_days, "Number of Days by Daily Volume Range", "Daily Volume")
+    with col2:
+        days_bar(tx_days, "Number of Days by Daily Transactions Range", "Daily Transactions")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        days_heatmap(vol_days, "Days by Daily Volume Range — Heatmap", "Daily Volume", "Oranges")
+    with col2:
+        days_heatmap(tx_days, "Days by Daily Transactions Range — Heatmap", "Daily Transactions", "Blues")
