@@ -1101,7 +1101,7 @@ dist["year"] = dist.index.year.astype(str)
 VOL_BINS = [-float("inf"), 1e5, 1e6, 1e7, 1e8, float("inf")]
 VOL_LABELS = ["V<=100k$", "100k$<V<=1M$", "1M$<V<=10M$", "10M$<V<=100M$", "V>100M$"]
 TX_BINS = [-float("inf"), 1e3, 5e3, 1e4, 2e4, 5e4, 1e5, float("inf")]
-TX_LABELS = ["n<=1k", "1k<n<=5k", "5k<n<=10k", "10k<n<=20k", "20k<n<=50k", "50k<n<=100k", "n>100k"]
+TX_LABELS = ["n<=1k", "1k<n<=2k", "2k<n<=5k", "5k<n<=10k", "n>10k"]
 
 
 def days_table(value_col, bins, labels):
