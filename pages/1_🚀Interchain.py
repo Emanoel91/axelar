@@ -103,7 +103,7 @@ def plot(fig, selected=True):
     if selected and ttl:
         ttl = f'{ttl}<br><sup><span style="color:#9aa0a6;">Selected Range</span></sup>'
     fig.update_layout(title=dict(text=ttl, x=0, xanchor="left", y=0.97, yanchor="top"),
-                      title_font_size=20, margin=dict(t=95 if selected else 70))
+                      title_font_size=20, margin=dict(t=95 if (selected or "<br>" in ttl) else 70))
     st.plotly_chart(fig, use_container_width=True)
 
 
@@ -349,7 +349,7 @@ kpi30(col3, "Median Daily Volume (30d)", "median_vol", _f_usd)
 # -------------- COLORS ------------------------------------------------
 GMP_COLOR = "#ff7400"
 TRANSFER_COLOR = "#00a1f7"
-st.markdown(""" """)
+
 # -------------- VOLUME (BARS, LEFT AXIS) + TRANSACTIONS (LINE, RIGHT AXIS) ----------------------------
 fig_combo = go.Figure()
 fig_combo.add_trace(go.Bar(
@@ -570,8 +570,9 @@ with col2:
 
 # ------------- COHORT ANALYSIS -------------------------------------------------------
 
+st.markdown("---")
 section_box("Cohort Analysis")
-st.markdown(""" """)
+
 cohort_df = df.copy()
 
 # DAILY
@@ -720,6 +721,9 @@ with col1:
 with col2:
     yoy_bar("quarter_num", QUARTER_LABELS, "total_txs", "Transactions by Quarter of Year", "Transactions")
 
+# ------------- ADVANCED ANALYTICS -------------------------------------------------
+st.markdown("---")
+section_box("Advanced Analytics")
 
 # ---------------- PREPARE DAILY DATA ---------------------------------------------
 advanced_df = df.copy()
@@ -750,7 +754,7 @@ daily_adv["total_txs"] = (
 
 # ----------- ROLLING COHORT --------------------------------------
 section_box("Rolling Cohort Analysis")
-st.markdown(""" """)
+
 daily_adv["rolling_7d_volume"] = (
     daily_adv["total_volume"]
     .rolling(7)
@@ -841,9 +845,100 @@ with col2:
 
     plot(fig_roll_tx)
 
+# ----------- VOLUME STABILITY BY YEAR (not affected by the filters) ----------------------------------
+STABILITY_YEARS = [2022, 2023, 2024, 2025, 2026]
+STABILITY_LEVELS = [   # (CV upper bound, rating, background colour)
+    (0.5, "Strong — very steady", "#bbf7d0"),
+    (0.8, "Good — fairly steady", "#d9f99d"),
+    (1.2, "Moderate — noticeable swings", "#fde68a"),
+    (2.0, "Weak — highly variable", "#fdba74"),
+    (float("inf"), "Very weak — extremely volatile", "#fca5a5"),
+]
+
+
+def stability_rating(cv):
+    for bound, label, color in STABILITY_LEVELS:
+        if cv < bound:
+            return label, color
+    return STABILITY_LEVELS[-1][1:]
+
+
+_sd = df_raw.copy()
+_sd["day"] = _sd["timestamp"].dt.floor("D")
+_sd = _sd.groupby("day").sum(numeric_only=True)
+_sd["vol"] = _sd["gmp_volume"] + _sd["transfers_volume"]
+_sd = _sd.reindex(pd.date_range(_sd.index.min(), _sd.index.max()), fill_value=0)
+
+stab_rows = []
+for _y in STABILITY_YEARS:
+    _v = _sd.loc[_sd.index.year == _y, "vol"]
+    if len(_v) >= 2 and _v.mean() > 0:
+        _cv = _v.std() / _v.mean()
+        _label, _color = stability_rating(_cv)
+        stab_rows.append({"year": str(_y), "days": len(_v), "avg": _v.mean(), "std": _v.std(),
+                          "cv": _cv, "label": _label, "color": _color})
+    else:
+        stab_rows.append({"year": str(_y), "days": len(_v), "avg": None, "std": None,
+                          "cv": None, "label": "No data", "color": "#e5e7eb"})
+
+STAB_H = 450          # chart height; the table block below has the same total height
+STAB_TOP = 95         # chart title area (px); the table has a heading block of the same height
+
+col1, col2 = st.columns(2)
+
+with col1:
+    _ok = [r for r in stab_rows if r["cv"] is not None]
+    fig_stab = go.Figure(
+        go.Bar(
+            x=[r["year"] for r in _ok], y=[r["cv"] for r in _ok],
+            marker_color=[r["color"] for r in _ok], marker_line_color="#6b7280", marker_line_width=1,
+            text=[f"{r['cv']:.2f}" for r in _ok], textposition="outside", cliponaxis=False,
+            hovertemplate="Year: %{x}<br>CV: %{y:.3f}<extra></extra>",
+        )
+    )
+    fig_stab.update_layout(
+        title='Volume Stability by Year<br><sup><span style="color:#9aa0a6;">'
+              'Coefficient of variation of daily volume (std / mean) — not affected by the filters</span></sup>',
+        xaxis_title="Year", yaxis_title="Coefficient of Variation", height=STAB_H, showlegend=False,
+    )
+    fig_stab.update_xaxes(type="category")
+    plot(fig_stab, selected=False)
+
+with col2:
+    _rows_html = "".join(
+        f"<tr><td><b>{r['year']}</b></td><td>{r['days']:,}</td>"
+        f"<td>{'-' if r['avg'] is None else '$' + format(r['avg'], ',.0f')}</td>"
+        f"<td>{'-' if r['std'] is None else '$' + format(r['std'], ',.0f')}</td>"
+        f"<td><b>{'-' if r['cv'] is None else format(r['cv'], '.2f')}</b></td>"
+        f"<td><span style='background:{r['color']}; color:#1a1a1a; padding:3px 10px; border-radius:999px; "
+        f"font-size:13px; font-weight:600; white-space:nowrap;'>{r['label']}</span></td></tr>"
+        for r in stab_rows
+    )
+    st.markdown(
+        f"""
+<div style="height:{STAB_TOP}px;">
+  <div style="font-size:20px; font-weight:600; line-height:1.3; padding-top:6px;">Volume Stability Table</div>
+  <div style="font-size:13px; color:#9aa0a6; margin-top:2px;">Same values as the chart — not affected by the filters</div>
+</div>
+<div style="height:{STAB_H - STAB_TOP}px; overflow:auto;">
+<table style="width:100%; height:100%; border-collapse:collapse; font-size:14px;">
+  <thead><tr style="text-align:left; border-bottom:2px solid rgba(128,128,128,0.45);">
+    <th>Year</th><th>Days</th><th>Avg Daily Volume</th><th>Std Dev</th><th>CV</th><th>Volume Stability</th>
+  </tr></thead>
+  <tbody style="line-height:1.2;">{_rows_html}</tbody>
+</table>
+</div>
+<style>tbody tr {{ border-bottom:1px solid rgba(128,128,128,0.25); }} th, td {{ padding:4px 8px; }}</style>
+""",
+        unsafe_allow_html=True,
+    )
+
+st.caption("CV = standard deviation / mean of daily volume (days without records count as zero). "
+           "Rating: CV < 0.5 Strong, < 0.8 Good, < 1.2 Moderate, < 2.0 Weak, otherwise Very weak. "
+           "The current year is incomplete, so its CV uses fewer days.")
+
 # ----------- VOLUME DECAY COHORT ---------------------------------------------------
 section_box("Volume Decay Cohort")
-st.markdown(""" """)
 volume_decay = daily_adv.copy()
 peak_volume = volume_decay["total_volume"].max()
 volume_decay["decay_pct"] = (
@@ -872,7 +967,7 @@ plot(fig_decay)
 
 # ------------ WEEKDAY ANALYSIS --------------------------------------
 section_box("Weekday Analysis")
-st.markdown(""" """)
+
 # ------------ PREPARE DATA ----------------------------------------
 weekday_df = df.copy()
 weekday_df["weekday"] = (
@@ -1085,7 +1180,7 @@ with col2:
 
 # ------------- DISTRIBUTION OF DAILY VOLUME / TRANSACTIONS (DAYS PER YEAR) ---------------------------
 section_box("Daily Activity Distribution")
-st.markdown(""" """)
+
 dist = df.copy()
 dist["day"] = dist["timestamp"].dt.floor("D")
 dist = dist.groupby("day").sum(numeric_only=True)
