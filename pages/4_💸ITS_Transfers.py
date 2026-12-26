@@ -856,6 +856,88 @@ with left:
 with right:
     yoy_bar("quarter_num", QUARTER_LABELS, "num_txs", "Transactions by Quarter of Year", "Transactions", False)
 
+# =====================================================
+# DAILY ACTIVITY DISTRIBUTION (days per year in each volume / transaction class)
+# =====================================================
+
+st.markdown(
+    f"""
+<div style="background:linear-gradient(180deg,#fff6ef 0%,#ffe6d3 100%); border:1.5px solid {KPI_COLOR};
+            border-left:6px solid {KPI_COLOR}; border-radius:14px; padding:14px 18px; margin:18px 0 14px 0;
+            box-shadow:0 2px 8px rgba(255,127,39,0.20); font-size:26px; font-weight:800; color:#1a1a1a;">
+Daily Activity Distribution
+</div>
+""",
+    unsafe_allow_html=True,
+)
+
+dist = df.copy()
+dist["day"] = dist["timestamp"].dt.floor("D")
+dist = dist.groupby("day")[["volume", "num_txs"]].sum()
+if not dist.empty:                                   # days without any record count as zero-activity days
+    dist = dist.reindex(pd.date_range(dist.index.min(), dist.index.max()), fill_value=0)
+dist["year"] = dist.index.year.astype(str)
+
+VOL_BINS = [-float("inf"), 1e5, 1e6, 1e7, 1e8, float("inf")]
+VOL_LABELS = ["V<=100k$", "100k$<V<=1M$", "1M$<V<=10M$", "10M$<V<=100M$", "V>100M$"]
+TX_BINS = [-float("inf"), 1e3, 2e3, 5e3, 1e4, float("inf")]
+TX_LABELS = ["n<=1k", "1k<n<=2k", "2k<n<=5k", "5k<n<=10k", "n>10k"]
+
+
+def days_table(value_col, bins, labels):
+    """Number of days per year (rows) falling in each class (columns), classes in the given order."""
+    cls = pd.cut(dist[value_col], bins=bins, labels=labels, right=True)
+    return pd.crosstab(dist["year"], cls).reindex(columns=labels, fill_value=0).sort_index()
+
+
+def days_bar(table, title, xtitle):
+    fig = go.Figure()
+    for i, year in enumerate(table.index):
+        fig.add_trace(go.Bar(x=list(table.columns), y=table.loc[year].values, name=str(year),
+                             marker_color=YEAR_COLORS[i % len(YEAR_COLORS)]))
+    fig.update_layout(
+        title=title, barmode="group", template="plotly_dark", height=450,
+        xaxis_title=xtitle, yaxis_title="Number of Days",
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5, title_text=""),
+        title_x=0, title_y=0.97, title_yanchor="top", margin=dict(t=110),
+    )
+    fig.update_xaxes(categoryorder="array", categoryarray=list(table.columns))
+    st.plotly_chart(fig, use_container_width=True)
+
+
+def days_heatmap(table, title, xtitle, colorscale):
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=table.values, x=list(table.columns), y=list(table.index),
+            colorscale=colorscale, colorbar_title="Days",
+            text=table.values, texttemplate="%{text}",
+            hovertemplate="Year: %{y}<br>%{x}<br>Days: %{z}<extra></extra>",
+        )
+    )
+    fig.update_layout(title=title, xaxis_title=xtitle, yaxis_title="Year", template="plotly_dark", height=450,
+                      title_x=0, margin=dict(t=70))
+    fig.update_yaxes(type="category")
+    st.plotly_chart(fig, use_container_width=True)
+
+
+if dist.empty:
+    st.info("No data in the selected range.")
+else:
+    vol_days = days_table("volume", VOL_BINS, VOL_LABELS)
+    tx_days = days_table("num_txs", TX_BINS, TX_LABELS)
+
+    left, right = st.columns(2)
+    with left:
+        days_bar(vol_days, "Number of Days by Daily Volume Range", "Daily Volume")
+    with right:
+        days_bar(tx_days, "Number of Days by Daily Transactions Range", "Daily Transactions")
+
+    left, right = st.columns(2)
+    with left:
+        days_heatmap(vol_days, "Days by Daily Volume Range — Heatmap", "Daily Volume", "Oranges")
+    with right:
+        days_heatmap(tx_days, "Days by Daily Transactions Range — Heatmap", "Daily Transactions", "Blues")
+
 # ===================================================================== Part 2 ==============================================================================================
 # =====================================================
 # GLOBAL KPI (NOT AFFECTED BY FILTERS)
