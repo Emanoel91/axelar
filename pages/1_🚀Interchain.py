@@ -721,9 +721,6 @@ with col1:
 with col2:
     yoy_bar("quarter_num", QUARTER_LABELS, "total_txs", "Transactions by Quarter of Year", "Transactions")
 
-# ------------- ADVANCED ANALYTICS -------------------------------------------------
-st.markdown("---")
-section_box("Advanced Analytics")
 
 # ---------------- PREPARE DAILY DATA ---------------------------------------------
 advanced_df = df.copy()
@@ -754,7 +751,7 @@ daily_adv["total_txs"] = (
 
 # ----------- ROLLING COHORT --------------------------------------
 section_box("Rolling Cohort Analysis")
-
+st.markdown(""" """)
 daily_adv["rolling_7d_volume"] = (
     daily_adv["total_volume"]
     .rolling(7)
@@ -847,6 +844,7 @@ with col2:
 
 # ----------- VOLUME DECAY COHORT ---------------------------------------------------
 section_box("Volume Decay Cohort")
+st.markdown(""" """)
 volume_decay = daily_adv.copy()
 peak_volume = volume_decay["total_volume"].max()
 volume_decay["decay_pct"] = (
