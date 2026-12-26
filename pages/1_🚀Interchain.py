@@ -349,7 +349,7 @@ kpi30(col3, "Median Daily Volume (30d)", "median_vol", _f_usd)
 # -------------- COLORS ------------------------------------------------
 GMP_COLOR = "#ff7400"
 TRANSFER_COLOR = "#00a1f7"
-
+st.markdown(""" """)
 # -------------- VOLUME (BARS, LEFT AXIS) + TRANSACTIONS (LINE, RIGHT AXIS) ----------------------------
 fig_combo = go.Figure()
 fig_combo.add_trace(go.Bar(
@@ -570,9 +570,8 @@ with col2:
 
 # ------------- COHORT ANALYSIS -------------------------------------------------------
 
-st.markdown("---")
 section_box("Cohort Analysis")
-
+st.markdown(""" """)
 cohort_df = df.copy()
 
 # DAILY
