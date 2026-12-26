@@ -875,7 +875,7 @@ plot(fig_decay)
 
 # ------------ WEEKDAY ANALYSIS --------------------------------------
 section_box("Weekday Analysis")
-
+st.markdown(""" """)
 # ------------ PREPARE DATA ----------------------------------------
 weekday_df = df.copy()
 weekday_df["weekday"] = (
