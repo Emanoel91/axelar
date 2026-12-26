@@ -721,10 +721,6 @@ with col1:
 with col2:
     yoy_bar("quarter_num", QUARTER_LABELS, "total_txs", "Transactions by Quarter of Year", "Transactions")
 
-# ------------- ADVANCED ANALYTICS -------------------------------------------------
-st.markdown("---")
-section_box("Advanced Analytics")
-
 # ---------------- PREPARE DAILY DATA ---------------------------------------------
 advanced_df = df.copy()
 
