@@ -1088,7 +1088,7 @@ with col2:
 
 # ------------- DISTRIBUTION OF DAILY VOLUME / TRANSACTIONS (DAYS PER YEAR) ---------------------------
 section_box("Daily Activity Distribution")
-
+st.markdown(""" """)
 dist = df.copy()
 dist["day"] = dist["timestamp"].dt.floor("D")
 dist = dist.groupby("day").sum(numeric_only=True)
